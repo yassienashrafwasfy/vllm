@@ -210,6 +210,70 @@ class _OfflineServing(BeamSearchOfflineMixin):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("offline", [False, True])
+@pytest.mark.parametrize("early_stopping", [None, False, True])
+async def test_beam_search_early_stopping(offline, early_stopping):
+    prompt: TokensInput = {"type": "token", "prompt_token_ids": [1]}
+    other: TokensInput = {"type": "token", "prompt_token_ids": [2]}
+    steps: dict[int, list[int]] = {1: [], 2: []}
+    eos = _Tokenizer.eos_token_id
+    template = await anext(
+        _EngineClient().generate(prompt, SamplingParams(watermarking=False))
+    )
+
+    def score(engine_prompt):
+        first, *generated = engine_prompt["prompt_token_ids"]
+        steps[first].append(len(generated))
+        result = copy.deepcopy(template)
+        result.prompt_token_ids = engine_prompt["prompt_token_ids"]
+        if first == 2:
+            scores = {11: Logprob(-1.0)}
+        else:
+            scores = {
+                eos: Logprob(-0.125 if generated else -0.25),
+                11: Logprob(-1.0),
+                12: Logprob(-2.0),
+            }
+        result.outputs[0].logprobs = [scores]
+        return result
+
+    class Client(_EngineClient):
+        async def generate(self, prompt, *args, **kwargs):
+            yield score(prompt)
+
+    class Offline(_OfflineServing):
+        _beam_search_step = BeamSearchOfflineMixin._beam_search_step
+
+        def _render_and_run_requests(self, prompts, params, output_type, **kwargs):
+            return [score(p) for p in prompts]
+
+    params = BeamSearchParams(
+        beam_width=2,
+        max_tokens=4,
+        include_stop_str_in_output=True,
+        watermarking=False,
+    )
+    if early_stopping is not None:
+        params.early_stopping = early_stopping
+    beams: list[tuple[Sequence[int], float | None]]
+    if offline:
+        result, other_result = Offline().beam_search(
+            [cast(TokensPrompt, prompt), cast(TokensPrompt, other)], params
+        )
+        beams = [(b.tokens[1:], b.cum_logprob) for b in result.sequences]
+        assert [b.tokens for b in other_result.sequences] == [[2, 11, 11, 11, 11]]
+        assert steps[2] == [0, 1, 2, 3]
+    else:
+        serving = _AsyncServing()
+        serving.engine_client = Client()
+        output = await anext(serving.beam_search(prompt, "request", params))
+        beams = [(b.token_ids, b.cumulative_logprob) for b in output.outputs]
+
+    assert beams == [([eos], -0.25), ([11, eos], -1.125)]
+    assert steps[1] == ([0, 1, 1] if early_stopping else [0, 1, 1, 2, 2, 3, 3])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("offline", [False, True])
 @pytest.mark.parametrize("config_eos", [None, 11, [0, 11]])
 @pytest.mark.parametrize("ignore_eos", [False, True])
 async def test_beam_search_respects_generation_config_eos(

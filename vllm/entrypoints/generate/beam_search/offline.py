@@ -191,6 +191,18 @@ class BeamSearchOfflineMixin(OfflineInferenceMixin):
                     )
                     if should_stop:
                         break
+                    if not params.early_stopping:
+                        continue
+                    for instance in instances_batch:
+                        if (
+                            instance.beams
+                            and len(instance.completed) >= beam_width
+                            and sort_beams_key(instance.beams[0])
+                            <= sorted(
+                                map(sort_beams_key, instance.completed), reverse=True
+                            )[beam_width - 1]
+                        ):
+                            instance.beams.clear()
         finally:
             if structured_output_backend is not None:
                 structured_output_backend.destroy()

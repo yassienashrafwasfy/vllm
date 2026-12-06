@@ -1512,6 +1512,9 @@ class BeamSearchParams(
     skip_special_tokens: bool = True
     watermarking: bool | None = None
     allowed_token_ids: list[int] | None = None
+    early_stopping: bool = False
+    """Stop once `beam_width` beams have finished and no live beam scores higher
+    than the worst of them. Same rule as the Transformers beam-search heuristic."""
 
     def __post_init__(self) -> None:
         _verify_num_sequences(self.beam_width, "beam_width")

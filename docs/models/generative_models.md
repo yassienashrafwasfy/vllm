@@ -65,6 +65,7 @@ A code example can be found here: [examples/basic/offline_inference/basic.py](..
 
 The [beam_search][vllm.LLM.beam_search] method implements [beam search](https://huggingface.co/docs/transformers/en/generation_strategies#beam-search) on top of [generate][vllm.LLM.generate].
 Each prompt's search stops when it reaches `max_tokens` generated tokens or the model's context length limit (prompt plus generated tokens). Reaching the context limit returns the completed beams without stopping other prompts in the batch.
+With `early_stopping=True`, a prompt stops once it has `beam_width` finished beams and none of its live beams scores higher than the worst of them (scores use `length_penalty`).
 For example, to search using 5 beams and output at most 50 tokens:
 
 ```python

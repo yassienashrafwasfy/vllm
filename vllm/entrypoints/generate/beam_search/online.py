@@ -227,6 +227,14 @@ class BeamSearchOnlineMixin(ABC):
             all_beams = new_beams
             if not all_beams:
                 break
+            if (
+                params.early_stopping
+                and len(completed) >= beam_width
+                and max(map(sort_beams_key, all_beams))
+                <= min(map(sort_beams_key, completed))
+            ):
+                all_beams.clear()
+                break
 
         completed.extend(all_beams)
         sorted_completed = sorted(completed, key=sort_beams_key, reverse=True)
